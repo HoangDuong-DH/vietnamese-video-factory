@@ -9,13 +9,17 @@ inputs/scripts/*.json   →   outputs/{video_id}/latest/{narration, scenes, subt
                         →   (Phase 2)  MoneyPrinterTurbo render → final mp4
 ```
 
-Phase 1 (this build) ships the **narration vertical slice**:
+**Phase 1** ships the narration vertical slice:
 script JSON → narration audio (per-scene + concatenated) →
-SubRip subtitles → metadata + cost report → MoneyPrinterTurbo
-**payload skeleton**.
+SubRip subtitles → metadata + cost report.
 
-Phase 2 will add footage selection, payload expansion, and the actual
-MoneyPrinterTurbo HTTP client.
+**Phase 2.0** chains MoneyPrinterTurbo: real `POST /api/v1/videos`,
+poll, download mp4. One command end-to-end:
+`python -m src.cli run <script> --render`. See
+[docs/RENDER.md](docs/RENDER.md) for details and caveats.
+
+Phases 2.1–2.3 (scene planner, direct asset selection, batch render)
+still pending — see [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## What you get from Phase 1
 
@@ -56,7 +60,7 @@ pytest -q                                                     # tests
 ## CLI
 
 ```bash
-# pipeline
+# pipeline (Phase 1)
 python -m src.cli run <script>
 python -m src.cli run <script> --review --yes
 python -m src.cli run <script> --use-cache | --no-cache | --force-tts
@@ -64,6 +68,15 @@ python -m src.cli run <script> --tts-profile vn_female_tiktok
 python -m src.cli run <script> --skip-tts
 python -m src.cli run <script> --only validate | narration | srt | tts | all
 python -m src.cli run <script> --no-exports
+
+# render (Phase 2.0 — MoneyPrinterTurbo)
+python -m src.cli run <script> --render
+python -m src.cli run <script> --render-dry-run
+python -m src.cli render <script>                            # re-render existing bundle
+python -m src.cli render <script> --video-aspect 9:16
+python -m src.cli render <script> --video-source pexels
+python -m src.cli render <script> --video-terms "brain,dopamine,reward"
+python -m src.cli render <script> --moneyprinter-url http://127.0.0.1:8080
 
 # diagnostics + maintenance
 python -m src.cli doctor              # check env, configs, providers, profiles
@@ -148,6 +161,7 @@ vendor/                          # gitignored — MoneyPrinterTurbo stays out of
 ## Documentation
 
 - [docs/ROADMAP.md](docs/ROADMAP.md) — Phase plan
+- [docs/RENDER.md](docs/RENDER.md) — Phase 2.0 render via MoneyPrinterTurbo
 - [docs/DEV_TASKS.md](docs/DEV_TASKS.md) — current dev backlog
 - [docs/SCRIPT_SCHEMA.md](docs/SCRIPT_SCHEMA.md) — script JSON shape
 - [docs/PROVIDER_CONFIG.md](docs/PROVIDER_CONFIG.md) — providers.json reference + adding plugins

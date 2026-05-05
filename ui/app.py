@@ -631,6 +631,112 @@ with tab_pipeline:
         else:
             st.success("Pipeline completed.")
 
+    # ------------------------------------------------------------------
+    # Phase 2 — render to mp4 via MoneyPrinterTurbo
+    # ------------------------------------------------------------------
+    with st.expander("Phase 2 — Render to mp4 via MoneyPrinterTurbo", expanded=False):
+        from src.render import RenderOptions, render_video
+
+        st.caption(
+            "Submits the existing Phase 1 bundle to MoneyPrinterTurbo. Uses our "
+            "narration via `custom_audio_file`. MoneyPrinterTurbo picks footage "
+            "from the configured source (Pexels / Pixabay / local — needs API key in "
+            "MoneyPrinterTurbo's own `config.toml` for online sources)."
+        )
+        import os as _os
+        rcol1, rcol2 = st.columns(2)
+        with rcol1:
+            mp_url = st.text_input(
+                "MoneyPrinterTurbo base URL",
+                value=_os.environ.get("MONEYPRINTER_API_URL") or "http://127.0.0.1:8080",
+                key="render_url",
+            )
+            video_aspect = st.selectbox(
+                "Aspect", options=("9:16", "16:9", "1:1"), index=0, key="render_aspect"
+            )
+            video_source = st.selectbox(
+                "Footage source", options=("pexels", "pixabay", "local"), index=0, key="render_source"
+            )
+        with rcol2:
+            video_terms_str = st.text_input(
+                "Search keywords (comma-separated, blank = derive from title)",
+                value="",
+                key="render_terms",
+            )
+            clip_dur = st.number_input("Clip duration (s)", min_value=2, max_value=20, value=5, key="render_clip_dur")
+            max_wait = st.number_input("Max wait (s)", min_value=60, max_value=7200, value=1800, key="render_max_wait")
+
+        rcol3, rcol4 = st.columns(2)
+        with rcol3:
+            do_dry = st.button("Build payload only (dry run)", key="render_dry_btn")
+        with rcol4:
+            do_real = st.button("Render now", type="primary", key="render_btn")
+
+        def _run_render(*, dry_run: bool) -> None:
+            terms = [t.strip() for t in video_terms_str.split(",") if t.strip()] or None
+            opts = RenderOptions(
+                base_url=mp_url,
+                video_aspect=video_aspect,
+                video_source=video_source,
+                video_terms=terms,
+                video_clip_duration=int(clip_dur),
+                max_wait_seconds=float(max_wait),
+                dry_run=dry_run,
+            )
+            # Locate narration audio in the existing bundle.
+            bundle = video_output_dir(script["video_id"])
+            narration_audio = None
+            for ext in ("wav", "mp3"):
+                p = bundle / f"narration.{ext}"
+                if p.exists():
+                    narration_audio = p
+                    break
+            if not narration_audio and not dry_run:
+                st.error(
+                    f"No narration found at {bundle}. Run Phase 1 first (Generate TTS or Run full pipeline)."
+                )
+                return
+
+            progress_box = st.empty()
+
+            def _on_p(s) -> None:
+                progress_box.progress(
+                    min(1.0, s.progress / 100.0),
+                    text=f"task {s.task_id}: state={s.state} progress={s.progress}%",
+                )
+
+            with st.spinner("Working with MoneyPrinterTurbo..."):
+                result = render_video(
+                    script_data=script,
+                    narration_audio_path=narration_audio or (bundle / "narration.wav"),
+                    opts=opts,
+                    on_progress=_on_p,
+                )
+            if not result.ok:
+                err = result.error or {}
+                st.error(f"{err.get('kind', 'unknown')}: {err.get('message', '?')}")
+                if err.get("hint"):
+                    st.info(f"hint: {err['hint']}")
+                return
+
+            if dry_run:
+                st.success(f"Dry run OK. Payload: {result.artifacts_dir / 'task_video_request.json'}")
+                with st.expander("View payload"):
+                    st.json(result.payload)
+                return
+
+            st.success(f"Rendered. task_id={result.task_id}")
+            for p in result.final_videos:
+                st.video(str(p))
+                st.caption(str(p))
+            for p in result.combined_videos:
+                st.caption(f"Combined: {p}")
+
+        if do_dry:
+            _run_render(dry_run=True)
+        if do_real:
+            _run_render(dry_run=False)
+
 
 # =============================================================================
 # Voice Tester tab
@@ -863,13 +969,26 @@ with tab_outputs:
                 else:
                     st.caption("No cost report yet.")
 
+            # Phase 2 — rendered mp4(s).
+            mp4_files = sorted(video_dir.glob("video*.mp4"))
+            if mp4_files:
+                st.markdown("---")
+                st.subheader("Rendered video (Phase 2)")
+                for f in mp4_files:
+                    st.video(str(f))
+                    st.caption(str(f))
+
             if export_dir.exists():
                 st.markdown("---")
-                st.subheader("MoneyPrinter export (Phase 1 placeholder)")
+                st.subheader("MoneyPrinter export bundle")
                 manifest = export_dir / "manifest.json"
                 payload = export_dir / "payload.json"
+                task_video_request = export_dir / "task_video_request.json"
                 if manifest.exists():
                     st.json(json.loads(manifest.read_text(encoding="utf-8")))
+                if task_video_request.exists():
+                    with st.expander("task_video_request.json (Phase 2 — what we POST)"):
+                        st.code(task_video_request.read_text(encoding="utf-8"), language="json")
                 if payload.exists():
-                    with st.expander("payload.json"):
+                    with st.expander("payload.json (Phase 1 skeleton)"):
                         st.code(payload.read_text(encoding="utf-8"), language="json")

@@ -48,6 +48,18 @@ def validate_script(data: dict[str, Any]) -> dict[str, Any]:
         if k in data and data[k]:
             normalized[k] = data[k]
 
+    # Phase 2: keywords used for footage search by MoneyPrinterTurbo.
+    # Optional. When present, build_task_video_request uses them as
+    # video_terms; otherwise we derive terms from the title.
+    if "search_keywords" in data and data["search_keywords"]:
+        kw = data["search_keywords"]
+        if isinstance(kw, str):
+            normalized["search_keywords"] = [t.strip() for t in kw.split(",") if t.strip()]
+        elif isinstance(kw, list):
+            normalized["search_keywords"] = [str(t).strip() for t in kw if str(t).strip()]
+        else:
+            raise ScriptValidationError("'search_keywords' must be a list or comma-separated string")
+
     for idx, scene in enumerate(data["scenes"]):
         if not isinstance(scene, dict):
             raise ScriptValidationError(f"Scene #{idx} is not an object")

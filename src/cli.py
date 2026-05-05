@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -39,15 +40,58 @@ from src.core.paths import (  # noqa: E402
     load_fallback_rules,
     load_providers,
     load_tts_profiles,
+    video_output_dir,
 )
 from src.narration import test_voices  # noqa: E402
 from src.narration.pipeline import RunOptions, run_pipeline  # noqa: E402
 from src.narration.providers import TTSError, get_provider  # noqa: E402
+from src.render import RenderOptions, render_video  # noqa: E402
+from src.validators import load_and_validate  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
 # run
 # ---------------------------------------------------------------------------
+
+
+def _add_render_options(parser: argparse.ArgumentParser) -> None:
+    """Attach the render-related flags to a parser. Used by both
+    ``run --render`` and the standalone ``render`` subcommand."""
+    parser.add_argument(
+        "--moneyprinter-url",
+        default=os.environ.get("MONEYPRINTER_API_URL") or "http://127.0.0.1:8080",
+        help="Base URL of MoneyPrinterTurbo. Defaults to MONEYPRINTER_API_URL env or http://127.0.0.1:8080.",
+    )
+    parser.add_argument("--moneyprinter-timeout", type=float, default=30.0, help="Per-request HTTP timeout (s).")
+    parser.add_argument("--max-wait-seconds", type=float, default=1800.0, help="Max time to wait for the render task (s).")
+    parser.add_argument("--poll-interval-seconds", type=float, default=5.0, help="Seconds between status polls.")
+    parser.add_argument("--video-aspect", choices=("9:16", "16:9", "1:1"), default=None)
+    parser.add_argument("--video-source", choices=("pexels", "pixabay", "local"), default=None)
+    parser.add_argument("--video-terms", default=None, help="Comma-separated keywords for footage search; overrides script-derived terms.")
+    parser.add_argument("--video-clip-duration", type=int, default=None)
+    parser.add_argument("--video-count", type=int, default=None)
+    parser.add_argument("--bgm-type", default=None)
+    parser.add_argument("--bgm-volume", type=float, default=None)
+
+
+def _render_opts_from_args(args: argparse.Namespace, *, dry_run: bool = False) -> RenderOptions:
+    terms: list[str] | None = None
+    if args.video_terms:
+        terms = [t.strip() for t in str(args.video_terms).split(",") if t.strip()]
+    return RenderOptions(
+        base_url=args.moneyprinter_url,
+        timeout_seconds=float(args.moneyprinter_timeout),
+        max_wait_seconds=float(args.max_wait_seconds),
+        poll_interval_seconds=float(args.poll_interval_seconds),
+        video_aspect=args.video_aspect,
+        video_source=args.video_source,
+        video_terms=terms,
+        video_clip_duration=args.video_clip_duration,
+        video_count=args.video_count,
+        bgm_type=args.bgm_type,
+        bgm_volume=args.bgm_volume,
+        dry_run=dry_run,
+    )
 
 
 def _add_run_parser(sub) -> None:
@@ -65,7 +109,24 @@ def _add_run_parser(sub) -> None:
     p.add_argument("--skip-tts", action="store_true")
     p.add_argument("--only", choices=("validate", "narration", "srt", "tts", "all"), default="all")
     p.add_argument("--no-exports", action="store_true", help="Skip writing the MoneyPrinter export bundle.")
+
+    # Phase 2 — chain into MoneyPrinterTurbo render after Phase 1.
+    p.add_argument("--render", action="store_true", help="After Phase 1 succeeds, submit to MoneyPrinterTurbo and download mp4.")
+    p.add_argument("--render-dry-run", action="store_true", help="Build the render payload and write it; don't POST.")
+    _add_render_options(p)
+
     p.set_defaults(fn=_cmd_run)
+
+
+def _add_render_parser(sub) -> None:
+    p = sub.add_parser(
+        "render",
+        help="Render an existing Phase 1 bundle via MoneyPrinterTurbo (no re-narration).",
+    )
+    p.add_argument("script", type=Path, help="Script JSON whose video_id has a Phase 1 bundle ready.")
+    p.add_argument("--dry-run", action="store_true", help="Build payload, write it, don't POST.")
+    _add_render_options(p)
+    p.set_defaults(fn=_cmd_render)
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
@@ -80,7 +141,90 @@ def _cmd_run(args: argparse.Namespace) -> int:
         only=args.only,
         write_exports=not args.no_exports,
     )
-    return run_pipeline(args.script, opts)
+    rc = run_pipeline(args.script, opts)
+    if rc != 0:
+        return rc
+    if not (args.render or args.render_dry_run):
+        return 0
+
+    # Pull narration path from the bundle we just produced.
+    return _run_render_for_script_path(
+        args.script, args, dry_run=bool(args.render_dry_run)
+    )
+
+
+def _cmd_render(args: argparse.Namespace) -> int:
+    return _run_render_for_script_path(args.script, args, dry_run=bool(args.dry_run))
+
+
+def _run_render_for_script_path(
+    script_path: Path, args: argparse.Namespace, *, dry_run: bool
+) -> int:
+    try:
+        script = load_and_validate(script_path)
+    except Exception as e:  # noqa: BLE001
+        print(f"INVALID SCRIPT: {e}", file=sys.stderr)
+        return 2
+
+    bundle_dir = video_output_dir(script["video_id"])
+    metadata_path = bundle_dir / "metadata.json"
+    narration_audio_path: Path | None = None
+    if metadata_path.exists():
+        try:
+            md = json.loads(metadata_path.read_text(encoding="utf-8"))
+            tts = md.get("tts") or {}
+            np_ = tts.get("narration_path")
+            if np_:
+                narration_audio_path = Path(np_)
+        except Exception:  # noqa: BLE001
+            pass
+
+    if narration_audio_path is None:
+        for ext in ("wav", "mp3"):
+            candidate = bundle_dir / f"narration.{ext}"
+            if candidate.exists():
+                narration_audio_path = candidate
+                break
+
+    if narration_audio_path is None or not narration_audio_path.exists():
+        print(
+            f"No narration audio found in {bundle_dir}. Run Phase 1 first "
+            f"(`python -m src.cli run {script_path}`).",
+            file=sys.stderr,
+        )
+        return 4
+
+    opts = _render_opts_from_args(args, dry_run=dry_run)
+
+    def _print_progress(s) -> None:
+        print(f"  task {s.task_id}: state={s.state} progress={s.progress}%", flush=True)
+
+    result = render_video(
+        script_data=script,
+        narration_audio_path=narration_audio_path,
+        opts=opts,
+        on_progress=_print_progress,
+    )
+    if not result.ok:
+        err = result.error or {}
+        print(
+            f"RENDER FAILED: {err.get('kind', 'unknown')}: {err.get('message', '?')}",
+            file=sys.stderr,
+        )
+        if err.get("hint"):
+            print(f"hint: {err['hint']}", file=sys.stderr)
+        return 5
+
+    if dry_run:
+        print(f"\nDry run complete. Payload written to: {result.artifacts_dir / 'task_video_request.json'}")
+        return 0
+
+    print("\nRender completed:")
+    for p in result.final_videos:
+        print(f"  final: {p}")
+    for p in result.combined_videos:
+        print(f"  combined: {p}")
+    return 0
 
 
 # ---------------------------------------------------------------------------
@@ -421,6 +565,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
     _add_run_parser(sub)
+    _add_render_parser(sub)
     _add_voices_parser(sub)
     _add_doctor_parser(sub)
     _add_cache_parser(sub)
