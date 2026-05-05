@@ -1,0 +1,23 @@
+{
+  "video_id": "video_001",
+  "title": "Dopamine không phải hormone hạnh phúc",
+  "language": "vi-VN",
+  "tts_profile": "vn_male_tiktok",
+  "scenes": [
+    {
+      "id": "s1",
+      "narration": "Bạn vẫn nghĩ dopamine là hormone hạnh phúc đúng không? Sai rồi.",
+      "duration_hint_seconds": 4.5
+    },
+    {
+      "id": "s2",
+      "narration": "Dopamine thật ra là hormone của sự kỳ vọng. Nó làm bạn muốn nhiều hơn, không phải vui hơn.",
+      "duration_hint_seconds": 6.5
+    },
+    {
+      "id": "s3",
+      "narration": "Đó là lý do bạn lướt TikTok hai tiếng vẫn thấy thiếu thiếu. Não bạn đang đuổi theo phần thưởng tiếp theo, không phải tận hưởng cái đang có.",
+      "duration_hint_seconds": 8.0
+    }
+  ]
+}

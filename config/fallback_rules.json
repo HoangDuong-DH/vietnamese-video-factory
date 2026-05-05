@@ -1,0 +1,35 @@
+{
+  "tts_fallback_order": [
+    {
+      "provider": "google_ai_studio",
+      "profile": "vn_male_tiktok",
+      "max_retries": 2,
+      "retry_delay_seconds": 3
+    },
+    {
+      "provider": "google_ai_studio",
+      "profile": "vn_female_tiktok",
+      "max_retries": 1,
+      "retry_delay_seconds": 3
+    },
+    {
+      "provider": "edge_tts",
+      "profile": "vn_safe_backup",
+      "max_retries": 1,
+      "retry_delay_seconds": 1
+    }
+  ],
+  "fallback_on_errors": [
+    "quota_exceeded",
+    "rate_limit",
+    "timeout",
+    "model_unavailable",
+    "empty_audio",
+    "invalid_response"
+  ],
+  "do_not_fallback_on_errors": [
+    "invalid_api_key",
+    "invalid_script",
+    "missing_required_field"
+  ]
+}

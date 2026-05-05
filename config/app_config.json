@@ -1,0 +1,24 @@
+{
+  "default_language": "vi-VN",
+  "default_tts_profile": "vn_male_tiktok",
+  "use_cache_by_default": true,
+  "review_by_default": false,
+  "output_dir": "output",
+  "cache_dir": "cache",
+  "scripts_dir": "scripts",
+  "subtitle": {
+    "max_chars_per_line": 42,
+    "max_chars_tolerance": 1.35,
+    "min_segment_seconds": 1.0,
+    "max_segment_seconds": 6.0,
+    "words_per_second_estimate": 3.2,
+    "scene_gap_seconds": 0.0
+  },
+  "rendering": {
+    "per_scene_audio": true,
+    "concatenate_to_narration": true
+  },
+  "logging": {
+    "level": "info"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "profiles": {
+    "vn_male_tiktok": {
+      "provider": "google_ai_studio",
+      "model": "gemini-2.5-flash-preview-tts",
+      "voice_name": "Achird",
+      "style": "Đọc bằng tiếng Việt giọng nam trẻ, tự nhiên, rõ chữ, tốc độ vừa nhanh, phù hợp video TikTok/Reels. Không đọc như phát thanh viên. Ngắt nghỉ ngắn, nhấn nhẹ vào các cụm quan trọng."
+    },
+    "vn_female_tiktok": {
+      "provider": "google_ai_studio",
+      "model": "gemini-2.5-flash-preview-tts",
+      "voice_name": "Sulafat",
+      "style": "Đọc bằng tiếng Việt giọng nữ trẻ, rõ chữ, tự nhiên, thân thiện, hơi nhanh, phù hợp video ngắn. Không quá kịch, không quá quảng cáo."
+    },
+    "vn_safe_backup": {
+      "provider": "edge_tts",
+      "model": "edge-tts",
+      "voice_name": "vi-VN-NamMinhNeural",
+      "style": "Đọc tiếng Việt rõ chữ, tốc độ vừa phải, tự nhiên."
+    },
+    "vn_female_backup": {
+      "provider": "edge_tts",
+      "model": "edge-tts",
+      "voice_name": "vi-VN-HoaiMyNeural",
+      "style": "Đọc tiếng Việt giọng nữ, rõ chữ, tốc độ vừa phải."
+    }
+  },
+  "default_profile": "vn_male_tiktok"
+}

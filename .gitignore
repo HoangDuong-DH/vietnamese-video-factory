@@ -1,0 +1,16 @@
+.env
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.mp3
+*.wav
+outputs/
+cache/
+storage/
+__pycache__/
+.venv/
+node_modules/
+.DS_Store
+vendor/MoneyPrinterTurbo/
+logs/
